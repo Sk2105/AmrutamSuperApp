@@ -1,45 +1,87 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
+import React, { useEffect, useState } from 'react';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider, useTheme } from '@/components/ThemeProvider';
+import { ToastHost } from '@/components/Toast';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { RootNavigator } from '@/navigation/RootNavigator';
+import { useAppStore } from '@/store/appStore';
+import { useShopStore } from '@/store/shopStore';
+import { useConsultationStore } from '@/store/consultationStore';
+import { startAutoSync, stopAutoSync } from '@/offline/sync';
+import { logger } from '@/utils/logger';
 
-import { NewAppScreen } from '@react-native/new-app-screen';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
-
-function App() {
-  const isDarkMode = useColorScheme() === 'dark';
-
+export default function App() {
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.flex}>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <ErrorBoundary boundaryName="App">
+            <AppBody />
+          </ErrorBoundary>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
+function AppBody() {
+  const { colors } = useTheme();
+  const [ready, setReady] = useState(false);
+  const hydrateTheme = useAppStore(s => s.hydrateTheme);
+  const hydrateShop = useShopStore(s => s.hydrate);
+  const hydrateConsultation = useConsultationStore(s => s.hydrate);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      try {
+        await Promise.all([
+          hydrateTheme(),
+          hydrateShop(),
+          hydrateConsultation(),
+        ]);
+      } catch (err) {
+        logger.error('Bootstrap hydration failed', { err: String(err) });
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    }
+
+    void bootstrap();
+    startAutoSync();
+
+    return () => {
+      cancelled = true;
+      stopAutoSync();
+    };
+  }, []);
+
+  if (!ready) {
+    return (
+      <View
+        style={[
+          styles.flex,
+          styles.centered,
+          { backgroundColor: colors.background },
+        ]}
+      >
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
+    <View style={styles.flex}>
+      <RootNavigator />
+      <ToastHost />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  flex: { flex: 1 },
+  centered: { alignItems: 'center', justifyContent: 'center' },
 });
-
-export default App;
